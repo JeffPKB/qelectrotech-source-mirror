@@ -122,6 +122,9 @@ class CrossRefItem : public QGraphicsObject
 		XRefProperties m_properties;
 		int m_drawed_contacts;
 		QMultiMap <Element *, QRectF> m_hovered_contacts_map;
+	public:
+			/// Rect of each slave shown in the cross reference (item coordinates)
+		QMultiMap <Element *, QRectF> contactsRects() const { return m_hovered_contacts_map; }
 		Element *m_hovered_contact = nullptr;
 		DynamicElementTextItem *m_text = nullptr;
 		ElementTextItemGroup *m_group = nullptr;

@@ -18,6 +18,8 @@
 #ifndef PROJECTPRINTWINDOW_H
 #define PROJECTPRINTWINDOW_H
 
+#include "pdflinks.h"
+
 #include "../exportproperties.h"
 
 #include <QMainWindow>
@@ -91,6 +93,7 @@ class ProjectPrintWindow : public QMainWindow
 		void saveReloadDiagramParameters(Diagram *diagram, const ExportProperties &options, bool save);
 		QList<Diagram *> selectedDiagram() const;
 		void exportToPDF();
+		void collectPdfLinks(Diagram *diagram, const QRectF &source, QPainter *painter, QPrinter *printer);
 
 
 	private:
@@ -100,6 +103,10 @@ class ProjectPrintWindow : public QMainWindow
 		QPrintPreviewWidget *m_preview=nullptr;
 		QColor m_backup_diagram_background_color;
 		QHash<Diagram *, QCheckBox *> m_diagram_list_hash;
+			//Clickable references of the PDF export
+		QCheckBox *m_pdf_links_cb = nullptr;
+		QHash<Diagram *, int> m_first_page_of_diagram;
+		QVector<QVector<PdfLink>> m_pdf_links;
 };
 
 #endif // PROJECTPRINTWINDOW_H

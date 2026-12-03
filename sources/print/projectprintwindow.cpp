@@ -18,6 +18,10 @@
 #include "projectprintwindow.h"
 
 #include "../diagram.h"
+#include "../qetgraphicsitem/crossrefitem.h"
+#include "../qetgraphicsitem/element.h"
+#include "pdflinks.h"
+#include <QSettings>
 #include "../qeticons.h"
 #include "../qetproject.h"
 #include "../qetversion.h"
@@ -170,6 +174,16 @@ ProjectPrintWindow::ProjectPrintWindow(QETProject *project, QPrinter *printer, Q
 	}
 #endif
 
+	if (m_printer->outputFormat() == QPrinter::PdfFormat)
+	{
+		m_pdf_links_cb = new QCheckBox(tr("Renvois et références croisées cliquables"), this);
+		m_pdf_links_cb->setToolTip(tr("Dans le PDF, un clic sur un renvoi ou sur une référence croisée "
+									  "ouvre le folio correspondant (folios adaptés à la page)."));
+		QSettings settings;
+		m_pdf_links_cb->setChecked(settings.value(QStringLiteral("print/pdf_links"), true).toBool());
+		ui->verticalLayout->addWidget(m_pdf_links_cb);
+	}
+
 	m_backup_diagram_background_color = Diagram::background_color;
 	Diagram::background_color = Qt::white;
 }
@@ -212,6 +226,20 @@ void ProjectPrintWindow::requestPaint()
 
 	if (!m_project->diagrams().count()) {
 		return;
+	}
+
+	m_first_page_of_diagram.clear();
+	m_pdf_links.clear();
+	{
+		const auto option = exportProperties();
+		const bool fit = ui->m_fit_in_page_cb->isChecked();
+		const bool full = m_printer->fullPage();
+		int page_ = 0;
+		for (auto diagram : selectedDiagram()) {
+			m_first_page_of_diagram.insert(diagram, page_);
+			page_ += fit ? 1 : horizontalPagesCount(diagram, option, full)
+							   * verticalPagesCount(diagram, option, full);
+		}
 	}
 
 	bool first = true;
@@ -257,6 +285,9 @@ void ProjectPrintWindow::printDiagram(Diagram *diagram, bool fit_page, QPainter 
 	auto diagram_rect = QRectF(diagramRect(diagram, option));
 	if (fit_page) {
 		diagram->render(painter, QRectF(), diagram_rect, Qt::KeepAspectRatio);
+		if (m_pdf_links_cb && m_pdf_links_cb->isChecked()) {
+			collectPdfLinks(diagram, diagram_rect, painter, printer);
+		}
 	} else {
 		// Print on one or several pages
 #if QT_VERSION < QT_VERSION_CHECK(5, 15, 1) // ### Qt 6: remove
@@ -773,6 +804,16 @@ void ProjectPrintWindow::on_m_uncheck_all_clicked()
 void ProjectPrintWindow::print()
 {
 	m_preview->print();
+	if (m_pdf_links_cb)
+	{
+		QSettings settings;
+		settings.setValue(QStringLiteral("print/pdf_links"), m_pdf_links_cb->isChecked());
+		if (m_pdf_links_cb->isChecked()
+			&& m_printer->outputFormat() == QPrinter::PdfFormat
+			&& !m_printer->outputFileName().isEmpty()) {
+			PdfLinks::addLinks(m_printer->outputFileName(), m_pdf_links);
+		}
+	}
 	savePageSetupForCurrentPrinter();
 	this->close();
 }
@@ -811,4 +852,79 @@ void ProjectPrintWindow::on_m_date_from_cb_currentIndexChanged(int index)
 
 void ProjectPrintWindow::on_m_apply_date_pb_clicked() {
 	on_m_date_cb_userDateChanged(ui->m_date_cb->date());
+}
+
+/**
+	@brief ProjectPrintWindow::collectPdfLinks
+	Note the clickable areas of the folio @diagram just printed on the
+	current page (whole folio fitted in the page): folio reports, slave
+	elements (to their master) and cross references (to each slave).
+	@param source : the rect of the diagram printed in the page
+*/
+void ProjectPrintWindow::collectPdfLinks(Diagram *diagram, const QRectF &source,
+										 QPainter *painter, QPrinter *printer)
+{
+	if (!m_first_page_of_diagram.contains(diagram) || source.isEmpty()) {
+		return;
+	}
+	const int page = m_first_page_of_diagram.value(diagram);
+	while (m_pdf_links.size() <= page) {
+		m_pdf_links.append(QVector<PdfLink>());
+	}
+
+		//Scene -> painter device, as QGraphicsScene::render with KeepAspectRatio
+	const qreal ratio = qMin(painter->device()->width() / source.width(),
+							 painter->device()->height() / source.height());
+	QTransform to_device = QTransform()
+			.scale(ratio, ratio)
+			.translate(-source.left(), -source.top())
+			* painter->worldTransform();
+
+		//Painter device -> PDF points (origin at the bottom left of the paper)
+	const qreal res = printer->resolution();
+	const QRectF paper = printer->paperRect(QPrinter::DevicePixel);
+	const QRectF page_rect = printer->pageRect(QPrinter::DevicePixel);
+	const QPointF offset = printer->fullPage() ? QPointF() : page_rect.topLeft() - paper.topLeft();
+	const qreal paper_height_pt = paper.height() * 72.0 / res;
+
+	auto addLink = [&](const QRectF &scene_rect, Diagram *target)
+	{
+		if (!target || target == diagram || !m_first_page_of_diagram.contains(target)
+			|| scene_rect.isEmpty()) {
+			return;
+		}
+		const QRectF dev = to_device.mapRect(scene_rect).translated(offset);
+		PdfLink link;
+		link.rect = QRectF(QPointF(dev.left() * 72.0 / res, paper_height_pt - dev.bottom() * 72.0 / res),
+						   QPointF(dev.right() * 72.0 / res, paper_height_pt - dev.top() * 72.0 / res));
+		link.target_page = m_first_page_of_diagram.value(target);
+		m_pdf_links[page].append(link);
+	};
+
+	auto itemRect = [](QGraphicsItem *item) {
+		return item->sceneBoundingRect().united(
+					item->mapRectToScene(item->childrenBoundingRect()));
+	};
+
+	for (auto qgi : diagram->items())
+	{
+		if (auto elmt = dynamic_cast<Element *>(qgi))
+		{
+			const auto type = elmt->linkType();
+			if ((type & Element::AllReport) || type == Element::Slave)
+			{
+				const auto linked = elmt->linkedElements();
+				if (!linked.isEmpty()) {
+					addLink(itemRect(elmt), linked.first()->diagram());
+				}
+			}
+		}
+		else if (auto xref = dynamic_cast<CrossRefItem *>(qgi))
+		{
+			const auto contacts = xref->contactsRects();
+			for (auto it = contacts.constBegin() ; it != contacts.constEnd() ; ++it) {
+				addLink(xref->mapRectToScene(it.value()), it.key()->diagram());
+			}
+		}
+	}
 }
