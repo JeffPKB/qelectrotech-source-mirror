@@ -284,6 +284,9 @@ void ProjectMainConfigPage::applyDateToAllFolios()
 		return;
 	}
 	m_project -> setDateOnAllFolios(date_);
+		//The "new folio" page must show the new date, or OK would write
+		//the old one back in the folios
+	emit projectRestarted();
 }
 
 /**
