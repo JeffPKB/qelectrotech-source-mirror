@@ -32,9 +32,9 @@
 #include <utility>
 
 #define MIN_COLUMN_COUNT 3
-#define MIN_ROW_COUNT 3
+#define MIN_ROW_COUNT 1
 #define MIN_COLUMN_WIDTH 5.0
-#define MIN_ROW_HEIGHT 5.0
+#define MIN_ROW_HEIGHT 1.0
 
 /**
 	@brief BorderTitleBlock::BorderTitleBlock
