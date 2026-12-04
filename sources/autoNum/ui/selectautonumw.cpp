@@ -24,7 +24,10 @@
 #include "ui_formulaautonumberingw.h"
 #include "ui_selectautonumw.h"
 
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QMessageBox>
+#include <QSpinBox>
 
 /**
 	@brief SelectAutonumW::SelectAutonumW
@@ -51,6 +54,7 @@ SelectAutonumW::SelectAutonumW(int type, QWidget *parent) :
 		m_fcaw->ui->label->setHidden(true);
 		ui->m_widget->layout()->addWidget(m_fcaw);
 	}
+	initStartWidgets();
 	setContext(NumerotationContext());
 }
 
@@ -81,6 +85,7 @@ SelectAutonumW::SelectAutonumW(const NumerotationContext &context,
 		ui->m_widget->layout()->addWidget(m_fcaw);
 	}
 	ui->setupUi(this);
+	initStartWidgets();
 	setContext(context);
 }
 
@@ -362,4 +367,32 @@ void SelectAutonumW::on_m_comboBox_currentTextChanged(const QString &arg1)
 void SelectAutonumW::on_m_remove_pb_clicked()
 {
 	emit removeClicked();
+}
+
+/**
+	@brief SelectAutonumW::initStartWidgets
+	Conductors and elements: column title of the start value, and the
+	start value given to the new numeric parts.
+*/
+void SelectAutonumW::initStartWidgets()
+{
+	if (m_edited_type != 0 && m_edited_type != 1) {
+		return;
+	}
+	ui->value_label->setText(tr("Valeur (prochain numéro)"));
+	auto start_label = new QLabel(tr("Valeur de départ"), this);
+	start_label->setAlignment(Qt::AlignCenter);
+	ui->label_layout->insertWidget(2, start_label);
+
+	auto default_layout = new QHBoxLayout();
+	auto default_label = new QLabel(tr("Valeur de départ par défaut des nouvelles numérotations :"), this);
+	auto default_sb = new QSpinBox(this);
+	default_sb->setRange(0, 99999);
+	default_sb->setValue(NumPartEditorW::defaultStart());
+	connect(default_sb, QOverload<int>::of(&QSpinBox::valueChanged),
+			this, [](int value) { NumPartEditorW::setDefaultStart(value); });
+	default_layout->addWidget(default_label);
+	default_layout->addWidget(default_sb);
+	default_layout->addStretch();
+	ui->editor_layout->insertLayout(0, default_layout);
 }

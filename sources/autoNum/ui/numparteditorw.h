@@ -52,6 +52,9 @@ class NumPartEditorW : public QWidget
 				  };
 		NumerotationContext toNumContext();
 		bool isValid ();
+			/// Start value of a new numeric part (setting, 1 by default)
+		static int defaultStart();
+		static void setDefaultStart(int value);
 		type type_;
 
 	private:
@@ -71,6 +74,8 @@ class NumPartEditorW : public QWidget
 	private:
 		Ui::NumPartEditorW *ui;
 		QValidator *intValidator;
+		class QSpinBox *m_start_sb = nullptr; ///< start value of a numeric part
+		bool isNumeric(NumPartEditorW::type t) const;
 		int m_edited_type = -1; ///<0 == element : 1 == conductor : 2 == folio
 	
 

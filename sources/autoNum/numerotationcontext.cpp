@@ -21,6 +21,7 @@
 
 #include <QRegularExpression>
 #include <utility>
+#include <QSettings>
 
 /**
 	Constructor
@@ -167,9 +168,9 @@ QDomElement NumerotationContext::toXml(QDomDocument &d, const QString& str) {
 		part.setAttribute("type", strl.at(0));
 		part.setAttribute("value", strl.at(1));
 		part.setAttribute("increase", strl.at(2));
-		if (strl.at(0) == ("unitfolio") ||
-			strl.at(0) == ("tenfolio")  ||
-			strl.at(0) == ("hundredfolio")) {
+			//Start value of every number (start of each folio for the
+			//folio types, value given back by the reset button)
+		if (keyIsNumber(strl.at(0))) {
 			part.setAttribute("initialvalue", strl.at(3));
 		}
 		num_auto.appendChild(part);
@@ -183,7 +184,17 @@ QDomElement NumerotationContext::toXml(QDomDocument &d, const QString& str) {
 */
 void NumerotationContext::fromXml(QDomElement &e) {
 	clear();
-	foreach(QDomElement qde, QET::findInDomElement(e, "part")) addValue(qde.attribute("type"), qde.attribute("value"), qde.attribute("increase").toInt(), qde.attribute("initialvalue").toInt());
+	QSettings settings;
+	const int default_start = settings.value(QStringLiteral("autonum/default_start"), 1).toInt();
+	foreach(QDomElement qde, QET::findInDomElement(e, "part"))
+	{
+			//Files written before: no start value for the numbers which
+			//are not by folio, use the default one
+		const int initial = qde.hasAttribute("initialvalue")
+				? qde.attribute("initialvalue").toInt()
+				: default_start;
+		addValue(qde.attribute("type"), qde.attribute("value"), qde.attribute("increase").toInt(), initial);
+	}
 }
 
 /**

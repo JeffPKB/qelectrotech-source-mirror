@@ -18,6 +18,9 @@
 #include "numparteditorw.h"
 #include "ui_numparteditorw.h"
 
+#include <QSettings>
+#include <QSpinBox>
+
 /**
 	@brief NumPartEditorW::NumPartEditorW
 	Constructor
@@ -31,6 +34,12 @@ NumPartEditorW::NumPartEditorW(int type, QWidget *parent) :
 	m_edited_type(type)
 {
 	ui -> setupUi(this);
+	m_start_sb = new QSpinBox(this);
+	m_start_sb -> setRange(0, 99999);
+	m_start_sb -> setToolTip(tr("Valeur de départ : la numérotation repart à cette valeur"));
+	ui -> horizontalLayout_2 -> insertWidget(2, m_start_sb);
+	m_start_sb -> setVisible(m_edited_type != 2);
+	connect(m_start_sb, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { emit changed(); });
 	setVisibleItems();
 	setType(NumPartEditorW::unit, true);
 }
@@ -54,6 +63,11 @@ NumPartEditorW::NumPartEditorW (NumerotationContext &context,
 	m_edited_type(type)
 {
 	ui -> setupUi(this);
+	m_start_sb = new QSpinBox(this);
+	m_start_sb -> setRange(0, 99999);
+	m_start_sb -> setToolTip(tr("Valeur de départ : la numérotation repart à cette valeur"));
+	ui -> horizontalLayout_2 -> insertWidget(2, m_start_sb);
+	m_start_sb -> setVisible(m_edited_type != 2);
 	setVisibleItems();
 	if(context.size()==0) setType(NumPartEditorW::unit, true);
 
@@ -89,7 +103,11 @@ NumPartEditorW::NumPartEditorW (NumerotationContext &context,
 			setType(NumPartEditorW::elementprefix);
 		ui -> value_field -> setText(strl.at(1));
 		ui -> increase_spinBox -> setValue(strl.at(2).toInt());
+		if (strl.size() > 3) {
+			m_start_sb -> setValue(strl.at(3).toInt());
+		}
 	}
+	connect(m_start_sb, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { emit changed(); });
 }
 
 /**
@@ -196,13 +214,13 @@ NumerotationContext NumPartEditorW::toNumContext()
 			type_str = "elementprefix";
 			break;
 	}
-	if (type_str == "unitfolio"
-			|| type_str == "tenfolio"
-			|| type_str == "hundredfolio")
+		//Numeric parts keep their start value (4th field), used to start
+		//each folio again (folio types) and by the reset button
+	if (isNumeric(type_))
 		nc.addValue(type_str,
 			    ui -> value_field -> displayText(),
 			    ui -> increase_spinBox -> value(),
-			    ui->value_field->displayText().toInt());
+			    m_start_sb -> value());
 	else
 	nc.addValue(type_str,
 		    ui -> value_field -> displayText(),
@@ -312,11 +330,15 @@ void NumPartEditorW::setType(NumPartEditorW::type t, bool fnum) {
 			|| fnum
 	)
 	{
-		ui -> value_field -> clear();
 		ui -> value_field -> setEnabled(true);
 		ui -> value_field -> setValidator(intValidator);
+		ui -> value_field -> setText(QString::number(defaultStart()));
 		ui -> increase_spinBox -> setEnabled(true);
 		ui -> increase_spinBox -> setValue(1);
+		m_start_sb -> setEnabled(true);
+		m_start_sb -> blockSignals(true);
+		m_start_sb -> setValue(defaultStart());
+		m_start_sb -> blockSignals(false);
 	}
 	//@t isn't a numeric type
 	else if (t == string
@@ -329,6 +351,7 @@ void NumPartEditorW::setType(NumPartEditorW::type t, bool fnum) {
 		 || t == elementprefix) {
 		ui -> value_field -> clear();
 		ui -> increase_spinBox -> setDisabled(true);
+		m_start_sb -> setDisabled(true);
 		if (t==string) {
 			ui -> value_field -> setValidator(nullptr);
 			ui -> value_field -> setEnabled(true);
@@ -401,4 +424,30 @@ void NumPartEditorW::setCurrentIndex(NumPartEditorW::type t) {
 	else if (t == elementprefix)
 		i = ui->type_cb->findText(tr("Element Prefix"));
 	ui->type_cb->setCurrentIndex(i);
+}
+
+/**
+	@brief NumPartEditorW::isNumeric
+	@return true if @t is a number type (with a start value)
+*/
+bool NumPartEditorW::isNumeric(NumPartEditorW::type t) const
+{
+	return t == unit || t == unitfolio || t == ten || t == tenfolio
+			|| t == hundred || t == hundredfolio;
+}
+
+/**
+	@brief NumPartEditorW::defaultStart
+	@return the start value given to a new numeric part
+*/
+int NumPartEditorW::defaultStart()
+{
+	QSettings settings;
+	return settings.value(QStringLiteral("autonum/default_start"), 1).toInt();
+}
+
+void NumPartEditorW::setDefaultStart(int value)
+{
+	QSettings settings;
+	settings.setValue(QStringLiteral("autonum/default_start"), value);
 }

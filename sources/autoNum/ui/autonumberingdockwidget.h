@@ -58,6 +58,8 @@ class AutoNumberingDockWidget : public QDockWidget
 		void folioAutoNumChanged(QString);
 
 	private:
+		void applyProjectConductorAutoNum(class Diagram *diagram);
+		void resetAutoNum(bool conductor);
 		Ui::AutoNumberingDockWidget *ui;
 		QETProject* m_project = nullptr;
 		ProjectView* m_project_view = nullptr;

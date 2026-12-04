@@ -71,6 +71,7 @@ class SelectAutonumW : public QWidget
 		void on_m_remove_pb_clicked();
 		
 	private:
+		void initStartWidgets();
 		Ui::SelectAutonumW *ui;
 		QList <NumPartEditorW *> num_part_list_;
 		NumerotationContext m_context;

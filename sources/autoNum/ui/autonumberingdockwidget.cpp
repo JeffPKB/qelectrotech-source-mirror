@@ -25,6 +25,9 @@
 #include "../numerotationcontext.h"
 #include "ui_autonumberingdockwidget.h"
 
+#include <QMessageBox>
+#include <QToolButton>
+
 /**
 	@brief AutoNumberingDockWidget::AutoNumberingDockWidget
 	Constructor
@@ -35,6 +38,20 @@ AutoNumberingDockWidget::AutoNumberingDockWidget(QWidget *parent) :
 	ui(new Ui::AutoNumberingDockWidget)
 {
 	ui->setupUi(this);
+
+		//Buttons to start a numbering again from its start value
+	auto makeReset = [this](int row, bool conductor)
+	{
+		auto button = new QToolButton(this);
+		button->setText(QStringLiteral("\u21BA"));
+		button->setToolTip(conductor
+			? tr("Remettre la numérotation des conducteurs à sa valeur de départ")
+			: tr("Remettre la numérotation des éléments à sa valeur de départ"));
+		ui->gridLayout->addWidget(button, row, 2);
+		connect(button, &QToolButton::clicked, this, [this, conductor]() { resetAutoNum(conductor); });
+	};
+	makeReset(2, true);
+	makeReset(3, false);
 	this->setDisabled(true);
 }
 
@@ -196,10 +213,84 @@ void AutoNumberingDockWidget::setContext()
 */
 void AutoNumberingDockWidget::setConductorActive(DiagramView* dv) {
 	if (dv!=nullptr) {
+		applyProjectConductorAutoNum(dv->diagram());
 		QString conductor_autonum = dv->diagram()->conductorsAutonumName();
 		int conductor_index = ui->m_conductor_cb->findText(conductor_autonum);
 		ui->m_conductor_cb->setCurrentIndex(conductor_index);
 	}
+}
+
+/**
+	@brief AutoNumberingDockWidget::applyProjectConductorAutoNum
+	The conductor numbering chosen is the same for all the folios of the
+	project: give it to @diagram (opened folio) if it had another one.
+*/
+void AutoNumberingDockWidget::applyProjectConductorAutoNum(Diagram *diagram)
+{
+	if (!diagram || !m_project) {
+		return;
+	}
+	const QString project_autonum = m_project->conductorCurrentAutoNum();
+	if (project_autonum.isEmpty()) {
+			//Nothing chosen yet in this session: keep the one of the folio
+		m_project->setCurrentConductorAutoNum(diagram->conductorsAutonumName());
+		return;
+	}
+	if (diagram->conductorsAutonumName() != project_autonum) {
+		diagram->setConductorsAutonumName(project_autonum);
+		diagram->loadCndFolioSeq();
+	}
+}
+
+/**
+	@brief AutoNumberingDockWidget::resetAutoNum
+	Start the selected conductor (@conductor true) or element numbering
+	again from the start value of each of its numbers. The numbers by
+	folio start again on the opened folio.
+*/
+void AutoNumberingDockWidget::resetAutoNum(bool conductor)
+{
+	if (!m_project || !m_project_view || !m_project_view->currentDiagram()) {
+		return;
+	}
+	const QString name = conductor ? ui->m_conductor_cb->currentText()
+								   : ui->m_element_cb->currentText();
+	if (name.isEmpty()) {
+		return;
+	}
+	NumerotationContext nc = conductor ? m_project->conductorAutoNum(name)
+									   : m_project->elementAutoNum(name);
+	if (nc.isEmpty()) {
+		return;
+	}
+
+	for (int i = 0 ; i < nc.size() ; ++i)
+	{
+		const QStringList part = nc.itemAt(i);
+		static const QStringList numeric{"unit", "unitfolio", "ten", "tenfolio", "hundred", "hundredfolio"};
+		if (part.size() > 3 && numeric.contains(part.at(0))) {
+			nc.replaceValue(i, part.at(3));
+		}
+	}
+
+	Diagram *diagram = m_project_view->currentDiagram()->diagram();
+	if (conductor)
+	{
+		diagram->m_cnd_unitfolio_max.remove(name);
+		diagram->m_cnd_tenfolio_max.remove(name);
+		diagram->m_cnd_hundredfolio_max.remove(name);
+		m_project->addConductorAutoNum(name, nc);
+		diagram->loadCndFolioSeq();
+	}
+	else
+	{
+		diagram->m_elmt_unitfolio_max.remove(name);
+		diagram->m_elmt_tenfolio_max.remove(name);
+		diagram->m_elmt_hundredfolio_max.remove(name);
+		m_project->addElementAutoNum(name, nc);
+		diagram->loadElmtFolioSeq();
+	}
+	m_project->setModified(true);
 }
 
 /**
@@ -212,6 +303,7 @@ void AutoNumberingDockWidget::setActive()
 	if (m_project_view!=nullptr) {
 			//Conductor
 		if (m_project_view->currentDiagram()) {
+			applyProjectConductorAutoNum(m_project_view->currentDiagram()->diagram());
 			QString conductor_autonum = m_project_view->currentDiagram()->diagram()->conductorsAutonumName();
 			int conductor_index = ui->m_conductor_cb->findText(conductor_autonum);
 			ui->m_conductor_cb->setCurrentIndex(conductor_index);
