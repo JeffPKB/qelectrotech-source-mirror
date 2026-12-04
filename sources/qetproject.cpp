@@ -55,7 +55,20 @@ QETProject::QETProject(QObject *parent) :
 	m_data_base(this, this),
 	m_project_properties_handler{this}
 {
-	setDefaultTitleBlockProperties(TitleBlockProperties::defaultProperties());
+	{
+			//New project: no folio title, installation or location carried
+			//over from the project used to memorize the defaults, and the
+			//date of the day
+		auto tbp_{TitleBlockProperties::defaultProperties()};
+		tbp_.title.clear();
+		tbp_.plant.clear();
+		tbp_.locmach.clear();
+		tbp_.indexrev.clear();
+		if (tbp_.useDate == TitleBlockProperties::UseDateValue && !tbp_.date.isNull()) {
+			tbp_.date = QDate::currentDate();
+		}
+		setDefaultTitleBlockProperties(tbp_);
+	}
 
 		//The variables kept for the new projects (project properties,
 		//"Mémoriser pour les nouveaux projets")

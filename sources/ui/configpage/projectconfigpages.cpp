@@ -317,7 +317,13 @@ void ProjectMainConfigPage::saveAsDefaults()
 	QSettings settings;
 	settings.remove(QStringLiteral("newproject/variables"));
 	project_variables_ -> context().toSettings(settings, QStringLiteral("newproject/variables"));
-	m_project -> defaultTitleBlockProperties().toSettings(settings, QStringLiteral("diagrameditor/default"));
+		//The title block without what belongs to this project's folios
+	auto tbp_{m_project -> defaultTitleBlockProperties()};
+	tbp_.title.clear();
+	tbp_.plant.clear();
+	tbp_.locmach.clear();
+	tbp_.indexrev.clear();
+	tbp_.toSettings(settings, QStringLiteral("diagrameditor/default"));
 
 	QMessageBox::information(
 		this,
