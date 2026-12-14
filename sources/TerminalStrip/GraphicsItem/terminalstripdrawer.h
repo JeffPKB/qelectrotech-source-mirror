@@ -49,6 +49,32 @@ namespace TerminalStripDrawer
 		//Symbol drawn in a terminal according to its type
 	enum class TerminalSymbol { Generic, Fuse, Sectional, Diode, Ground };
 
+		//Cables drawn under the strip: each cable joins all its wires,
+		//even when they are not side by side
+	struct CableLayout
+	{
+		struct Cable
+		{
+			QString name;
+			QString type;
+			QString destination;
+			QVector<qreal> wires_x; ///< x of the wires of the cable
+			qreal x1{0};            ///< left end of the bar
+			qreal x2{0};            ///< right end of the bar
+			int lane{0};            ///< level of the bar, for cables that cross
+			qreal attach_x{0};      ///< where the tag hangs from the bar
+			QRectF block;           ///< tag and destination, from the top of the zone
+			qreal tag_height{0};
+			qreal name_width{0};
+			qreal type_width{0};
+		};
+		QVector<Cable> cables;
+		int lanes{0};
+		qreal lane_gap{6};
+		qreal tags_top{0};  ///< top of the first row of tags, from the top of the zone
+		qreal height{0};    ///< height of the whole cable zone
+	};
+
 		//Height of the zones drawn under the strip
 	struct BelowZones
 	{
@@ -99,6 +125,8 @@ namespace TerminalStripDrawer
 			virtual QString location() const = 0;
 			virtual QString name() const = 0;
 			virtual QVector<QSharedPointer<AbstractPhysicalTerminalInterface>> physicalTerminal() const = 0;
+				/// Write a warning beside the strip when its terminals are not in order
+			virtual bool warnUnordered() const { return false; }
 	};
 
 	class TerminalStripDrawer
@@ -125,6 +153,9 @@ namespace TerminalStripDrawer
             qreal height() const;
             qreal stripHeight() const;
             BelowZones belowZones() const;
+            CableLayout cableLayout() const;
+            bool isOrdered() const;
+            QRectF warningRect() const;
             void drawSymbol(QPainter *painter, TerminalSymbol symbol, const QRectF &rect) const;
             qreal width() const;
 

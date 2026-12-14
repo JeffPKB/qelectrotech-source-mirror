@@ -17,7 +17,12 @@
 */
 #include "terminalstripdrawer.h"
 
+#include <QFontMetricsF>
+#include <QHash>
 #include <QPainter>
+#include <QRegularExpression>
+
+#include <algorithm>
 
 namespace TerminalStripDrawer {
 
@@ -90,7 +95,9 @@ void TerminalStripDrawer::paint(QPainter *painter)
 			text_rect.setRect(0,0,m_pattern->m_header_rect.height(),m_pattern->m_header_rect.width());
 		}
 
-        const auto text_{m_strip->installation() + " " + m_strip->location() + " " + m_strip->name()};
+			//Only the name of the strip: installation and location are
+			//already in the title block of the folio
+        const auto text_{m_strip->name()};
         painter->drawText(text_rect, text_, m_pattern->headerTextOption());
 		painter->restore();
 
@@ -125,13 +132,9 @@ void TerminalStripDrawer::paint(QPainter *painter)
 		const qreal wire_line_length{6};
 		const auto zones_top{strip_height + wire_line_length};
 		const auto zones_bottom{zones_top + zones_.wire + zones_.arrival + zones_.core};
-		const auto bar_y{zones_bottom + 6};
 		QTextOption below_text_option{Qt::AlignRight | Qt::AlignBottom};
 		below_text_option.setWrapMode(QTextOption::NoWrap);
 
-			//Runs of consecutive terminals sharing the same cable
-		struct CableRun { QString name; QString type; QString destination; qreal x1; qreal x2; };
-		QVector<CableRun> cable_runs;
 
 		QHash<QUuid, QVector<QPointF>> bridges_anchor_points;
 
@@ -257,30 +260,7 @@ void TerminalStripDrawer::paint(QPainter *painter)
 				}
 				painter->restore();
 
-					//Remember the cable of this terminal
 				const auto cable_name{shared_real_terminal->cable()};
-				const auto wire_x{x_offset + terminal_rect.width()/2};
-				if (!cable_name.isEmpty())
-				{
-					if (!cable_runs.isEmpty() && cable_runs.last().name == cable_name) {
-						cable_runs.last().x2 = wire_x;
-						if (cable_runs.last().destination.isEmpty()) {
-							cable_runs.last().destination = shared_real_terminal->cableDestination();
-						}
-						if (cable_runs.last().type.isEmpty()) {
-							cable_runs.last().type = shared_real_terminal->cableType();
-						}
-					} else {
-						cable_runs.append(CableRun{cable_name,
-												   shared_real_terminal->cableType(),
-												   shared_real_terminal->cableDestination(),
-												   wire_x, wire_x});
-					}
-				}
-				else if (!cable_runs.isEmpty() && !cable_runs.last().name.isEmpty()) {
-						//A terminal without cable end the current run
-					cable_runs.append(CableRun{QString(), QString(), QString(), wire_x, wire_x});
-				}
 
 					//Draw the wire under the terminal and its texts
 				const auto wire_string{shared_real_terminal->conductor()};
@@ -292,7 +272,7 @@ void TerminalStripDrawer::paint(QPainter *painter)
 					painter->save();
 					const auto line_x{terminal_rect.width()/2};
 					painter->drawLine(QPointF{line_x, terminal_rect.y() + terminal_rect.height()},
-									  QPointF{line_x, cable_name.isEmpty() ? zones_bottom : bar_y});
+									  QPointF{line_x, zones_bottom});
 
 					qreal y_{zones_top};
 					const auto draw_zone = [&](const QString &text, qreal zone_height)
@@ -400,58 +380,52 @@ void TerminalStripDrawer::paint(QPainter *painter)
 			black_pen.setWidth(1);
 			painter->setPen(black_pen);
 		}
-		const QFontMetricsF metrics{painter->font()};
-		qreal last_right{-1e9};
-		for (const auto &run : qAsConst(cable_runs))
+		const auto layout_{cableLayout()};
+		for (const auto &cable : qAsConst(layout_.cables))
 		{
-			if (run.name.isEmpty()) {
-				continue;
-			}
 			painter->save();
+			const auto lane_y{zones_bottom + 6 + cable.lane * layout_.lane_gap};
+				//The wires go down to the bar of their cable
+			for (const auto x : cable.wires_x) {
+				painter->drawLine(QPointF{x, zones_bottom}, QPointF{x, lane_y});
+			}
 			auto pen_{painter->pen()};
 			pen_.setWidth(2);
 			painter->setPen(pen_);
-			painter->drawLine(QPointF{run.x1, bar_y}, QPointF{run.x2, bar_y});
+			painter->drawLine(QPointF{cable.x1, lane_y}, QPointF{cable.x2, lane_y});
 			pen_.setWidth(1);
 			painter->setPen(pen_);
-			const auto center_x{(run.x1 + run.x2)/2};
 
-			const auto name_w{metrics.horizontalAdvance(run.name) + 8};
-			const auto type_w{run.type.isEmpty() ? 0 : metrics.horizontalAdvance(run.type) + 8};
-			const auto tag_w{name_w + type_w};
-			const auto tag_h{metrics.height() + 4};
-			const auto dest_w{run.destination.isEmpty() ? 0 : metrics.horizontalAdvance(run.destination)};
-			const auto half_w{qMax(tag_w, dest_w)/2};
-			qreal tag_y{bar_y + 8};
-				//Two cables side by side: the second one goes lower
-				//so the texts don't overlap
-			if (center_x - half_w < last_right + 2) {
-				tag_y += tag_h + 2;
-				last_right = -1e9;
-			} else {
-				last_right = center_x + half_w;
-			}
-			painter->drawLine(QPointF{center_x, bar_y}, QPointF{center_x, tag_y});
+			const QRectF block{cable.block.translated(0, zones_bottom)};
+			painter->drawLine(QPointF{cable.attach_x, lane_y}, QPointF{cable.attach_x, block.top()});
 
 				//The tag: the name of the cable, and its type (4G2,5...)
 				//in a box stuck to its right
-			const QRectF tag{center_x - tag_w/2, tag_y, tag_w, tag_h};
-			const QRectF name_rect{tag.left(), tag_y, name_w, tag_h};
+			const auto tag_w{cable.name_width + cable.type_width};
+			const auto tag_left{cable.attach_x - tag_w/2};
+			const QRectF name_rect{tag_left, block.top(), cable.name_width, cable.tag_height};
 			painter->setBrush(Qt::white);
 			painter->drawRect(name_rect);
-			painter->drawText(name_rect, Qt::AlignCenter, run.name);
-			if (type_w > 0)
+			painter->drawText(name_rect, Qt::AlignCenter, cable.name);
+			if (cable.type_width > 0)
 			{
-				const QRectF type_rect{name_rect.right(), tag_y, type_w, tag_h};
+				const QRectF type_rect{name_rect.right(), block.top(), cable.type_width, cable.tag_height};
 				painter->drawRect(type_rect);
-				painter->drawText(type_rect, Qt::AlignCenter, run.type);
+				painter->drawText(type_rect, Qt::AlignCenter, cable.type);
 			}
 
-			if (!run.destination.isEmpty())
+				//The destination, under the tag
+			if (!cable.destination.isEmpty())
 			{
-				painter->drawLine(QPointF{center_x, tag.bottom()}, QPointF{center_x, tag.bottom() + 8});
-				const QRectF dest_rect{center_x - dest_w/2 - 2, tag.bottom() + 8, dest_w + 4, metrics.height() + 2};
-				painter->drawText(dest_rect, Qt::AlignHCenter | Qt::AlignTop, run.destination);
+				const auto tag_bottom{block.top() + cable.tag_height};
+				painter->drawLine(QPointF{cable.attach_x, tag_bottom}, QPointF{cable.attach_x, tag_bottom + 8});
+				const QRectF dest_rect{block.left(), tag_bottom + 8, block.width(), block.bottom() - tag_bottom - 8};
+				painter->drawText(dest_rect, Qt::AlignHCenter | Qt::AlignTop, cable.destination);
+			}
+			if (m_preview_draw) {
+				painter->setPen(Qt::blue);
+				painter->setBrush(Qt::NoBrush);
+				painter->drawRect(block);
 			}
 			painter->restore();
 		}
@@ -467,6 +441,25 @@ void TerminalStripDrawer::paint(QPainter *painter)
 			painter->drawPolyline(QPolygonF{points_});
 			painter->restore();
 		}
+
+			//The terminals are not in the order of their number
+		if (m_strip->warnUnordered() && !isOrdered())
+		{
+			painter->save();
+			QPen pen_{Qt::black};
+			painter->setPen(pen_);
+			auto font_{m_pattern->font()};
+			font_.setBold(true);
+			painter->setFont(font_);
+				//Written upward, at the left of the header
+			const auto rect_{warningRect()};
+			painter->translate(rect_.bottomLeft());
+			painter->rotate(270);
+			painter->drawText(QRectF{0, 0, rect_.height(), rect_.width()},
+							  Qt::AlignCenter | Qt::TextDontClip,
+							  QObject::tr("Attention : bornier non ordonné"));
+			painter->restore();
+		}
 	}
 }
 
@@ -474,7 +467,9 @@ QRectF TerminalStripDrawer::boundingRect() const
 {
 		//The wires of the top side are drawn above the strip, at y < 0
 	const auto top_{belowZones().top()};
-	return QRectF{0, -top_, width(), height() + top_};
+		//The warning of a strip not in order is at the left of the header
+	const auto left_{(m_strip && m_strip->warnUnordered() && !isOrdered()) ? warningRect().left() : 0};
+	return QRectF{left_, -top_, width() - left_, height() + top_};
 }
 
 void TerminalStripDrawer::setLayout(QSharedPointer<TerminalStripLayoutPattern> layout)
@@ -534,7 +529,7 @@ qreal TerminalStripDrawer::height() const
 {
 	if (m_pattern) {
 		const auto zones_{belowZones()};
-		return stripHeight() + 6 + zones_.wire + zones_.arrival + zones_.core + zones_.cable;
+		return stripHeight() + 6 + zones_.wire + zones_.arrival + zones_.core + cableLayout().height;
 	}
 	return 0;
 }
@@ -685,10 +680,224 @@ qreal TerminalStripDrawer::width() const
 			}
 		}
 
+			//The tags of the cables can go past the last terminal
+		for (const auto &cable_ : cableLayout().cables) {
+			width_ = qMax(width_, cable_.block.right() + 2);
+		}
+
+
 		return width_;
 	}
 
 	return 0;
+}
+
+/**
+ * @brief TerminalStripDrawer::cableLayout
+ * @return where the cables are drawn under the strip. A cable joins all
+ * the wires of its terminals, even if other terminals are between them.
+ * Cables whose bars overlap get each their own level, and the tags are
+ * put in rows so that no tag, destination or tag line crosses another.
+ * The positions are from the top of the cable zone.
+ */
+CableLayout TerminalStripDrawer::cableLayout() const
+{
+	CableLayout layout_;
+	if (!m_pattern || !m_strip) {
+		return layout_;
+	}
+
+		//The wires of each cable, in the order of the strip
+	qreal x_offset{m_pattern->m_header_rect.width() + m_pattern->m_spacer_rect.width()};
+	QHash<QString, int> index_of;
+	for (const auto &physical_t : m_strip->physicalTerminal())
+	{
+		const auto real_terminals{physical_t->realTerminals()};
+		const auto offset_{4 - real_terminals.size()};
+		for (auto i = 0 ; i < real_terminals.size() ; ++i)
+		{
+			const auto index_ = offset_ + i;
+			if (index_ >= 4) {
+				break;
+			}
+			const auto width_{m_pattern->m_terminal_rect[index_].width()};
+			const auto real_t{real_terminals.at(i)};
+			if (real_t && !real_t->cable().isEmpty())
+			{
+				const auto name_{real_t->cable()};
+				if (!index_of.contains(name_)) {
+					index_of.insert(name_, layout_.cables.size());
+					CableLayout::Cable cable_;
+					cable_.name = name_;
+					layout_.cables.append(cable_);
+				}
+				auto &cable_{layout_.cables[index_of.value(name_)]};
+				cable_.wires_x.append(x_offset + width_/2);
+				if (cable_.type.isEmpty()) {
+					cable_.type = real_t->cableType();
+				}
+				if (cable_.destination.isEmpty()) {
+					cable_.destination = real_t->cableDestination();
+				}
+			}
+			x_offset += width_;
+		}
+	}
+	if (layout_.cables.isEmpty()) {
+		return layout_;
+	}
+
+		//Levels of the bars: a cable whose bar overlaps the bar of
+		//another one goes one level lower
+	QVector<qreal> lanes_right;
+	for (auto &cable_ : layout_.cables)
+	{
+		cable_.x1 = *std::min_element(cable_.wires_x.cbegin(), cable_.wires_x.cend());
+		cable_.x2 = *std::max_element(cable_.wires_x.cbegin(), cable_.wires_x.cend());
+		int lane_{0};
+		while (lane_ < lanes_right.size() && lanes_right.at(lane_) > cable_.x1 - 4) {
+			++lane_;
+		}
+		if (lane_ == lanes_right.size()) {
+			lanes_right.append(cable_.x2);
+		} else {
+			lanes_right[lane_] = cable_.x2;
+		}
+		cable_.lane = lane_;
+	}
+	layout_.lanes = lanes_right.size();
+
+		//Size of the tags
+	const QFontMetricsF metrics{m_pattern->font()};
+	const auto text_h{metrics.height()};
+	bool has_destination{false};
+	for (auto &cable_ : layout_.cables)
+	{
+		cable_.tag_height = text_h + 4;
+		cable_.name_width = metrics.horizontalAdvance(cable_.name) + 8;
+		cable_.type_width = cable_.type.isEmpty() ? 0 : metrics.horizontalAdvance(cable_.type) + 8;
+		if (!cable_.destination.isEmpty()) {
+			has_destination = true;
+		}
+	}
+	const auto row_h{text_h + 4 + (has_destination ? 8 + text_h + 2 : 0) + 4};
+	layout_.tags_top = 6 + (layout_.lanes - 1) * layout_.lane_gap + 8;
+
+		//Rows of tags: each tag goes in the first row where it doesn't
+		//touch another tag, and where its line from the bar doesn't
+		//cross a tag of an upper row. Tags placed later must not cover
+		//the line of a lower tag either.
+	struct Placed { qreal left; qreal right; int row; qreal line_x; };
+	QVector<Placed> placed;
+	int rows_{0};
+	for (auto &cable_ : layout_.cables)
+	{
+		const auto tag_w{cable_.name_width + cable_.type_width};
+		const auto dest_w{cable_.destination.isEmpty() ? 0 : metrics.horizontalAdvance(cable_.destination) + 4};
+		const auto block_w{qMax(tag_w, dest_w)};
+
+			//Where the tag can hang: the middle of the bar first, then
+			//each wire of the cable
+		QVector<qreal> candidates{(cable_.x1 + cable_.x2)/2};
+		for (const auto x : qAsConst(cable_.wires_x)) {
+			candidates.append(x);
+		}
+
+		const auto fits = [&](qreal line_x, int row) {
+			const auto left_{line_x - block_w/2};
+			const auto right_{line_x + block_w/2};
+			for (const auto &other : qAsConst(placed))
+			{
+					//Same row: the blocks must not touch
+				if (other.row == row && left_ < other.right + 4 && right_ > other.left - 4) {
+					return false;
+				}
+					//Upper row: our line must not go through it
+				if (other.row < row && line_x > other.left - 2 && line_x < other.right + 2) {
+					return false;
+				}
+					//Lower row: we must not cover its line
+				if (other.row > row && other.line_x > left_ - 2 && other.line_x < right_ + 2) {
+					return false;
+				}
+			}
+			return true;
+		};
+
+		int row_{-1};
+		qreal line_x_{candidates.first()};
+		for (int r = 0 ; r <= rows_ + layout_.cables.size() && row_ < 0 ; ++r) {
+			for (const auto x : qAsConst(candidates)) {
+				if (fits(x, r)) {
+					row_ = r;
+					line_x_ = x;
+					break;
+				}
+			}
+		}
+		if (row_ < 0) {
+			row_ = rows_;
+		}
+		rows_ = qMax(rows_, row_ + 1);
+		placed.append(Placed{line_x_ - block_w/2, line_x_ + block_w/2, row_, line_x_});
+
+		cable_.attach_x = line_x_;
+		const auto block_h{text_h + 4 + (cable_.destination.isEmpty() ? 0 : 8 + text_h + 2)};
+		cable_.block = QRectF{line_x_ - block_w/2,
+							  layout_.tags_top + row_ * row_h,
+							  block_w, block_h};
+	}
+
+	layout_.height = layout_.tags_top + rows_ * row_h;
+	return layout_;
+}
+
+/**
+ * @brief TerminalStripDrawer::isOrdered
+ * @return false if the numbers of the terminals don't go up along the
+ * strip (1, 5, 2, 6...). Labels without number are not checked.
+ */
+bool TerminalStripDrawer::isOrdered() const
+{
+	if (!m_strip) {
+		return true;
+	}
+	qint64 last_{-1};
+	QRegularExpression number_re{QStringLiteral("(\\d+)")};
+	for (const auto &physical_t : m_strip->physicalTerminal())
+	{
+		const auto real_terminals{physical_t->realTerminals()};
+		if (real_terminals.isEmpty() || !real_terminals.first()) {
+			continue;
+		}
+		const auto match_{number_re.match(real_terminals.first()->label())};
+		if (!match_.hasMatch()) {
+			continue;
+		}
+		const auto number_{match_.captured(1).toLongLong()};
+		if (number_ < last_) {
+			return false;
+		}
+		last_ = number_;
+	}
+	return true;
+}
+
+/**
+ * @brief TerminalStripDrawer::warningRect
+ * @return where the warning of a strip not in order is written: at the
+ * left of the header, upward, along the height of the strip.
+ */
+QRectF TerminalStripDrawer::warningRect() const
+{
+	if (!m_pattern || !m_strip) {
+		return QRectF();
+	}
+	auto font_{m_pattern->font()};
+	font_.setBold(true);
+	const QFontMetricsF metrics{font_};
+	const auto text_h{metrics.height()};
+	return QRectF{-6 - text_h, 0, text_h, stripHeight()};
 }
 
 } //End namespace TerminalStripDrawer

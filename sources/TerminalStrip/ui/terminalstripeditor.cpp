@@ -15,6 +15,8 @@
 	You should have received a copy of the GNU General Public License
 	along with QElectroTech.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include <QCheckBox>
+#include <QGridLayout>
 #include "terminalstripeditor.h"
 #include "ui_terminalstripeditor.h"
 #include "../UndoCommand/addterminaltostripcommand.h"
@@ -107,6 +109,7 @@ void TerminalStripEditor::setCurrentStrip(TerminalStrip *strip_)
 		ui->m_name_le         ->setText(strip_->name());
 		ui->m_comment_le      ->setText(strip_->comment());
 		ui->m_description_te  ->setPlainText(strip_->description());
+		warnUnorderedCheckBox()->setChecked(strip_->warnUnordered());
 		ui->m_move_to_cb->addItem(tr("Bornes indépendantes"), QUuid());
 
 		const auto project_{strip_->project()};
@@ -162,6 +165,7 @@ void TerminalStripEditor::reload()
 		ui->m_name_le         ->setText(m_current_strip->name());
 		ui->m_comment_le      ->setText(m_current_strip->comment());
 		ui->m_description_te  ->setPlainText(m_current_strip->description());
+		warnUnorderedCheckBox()->setChecked(m_current_strip->warnUnordered());
 	}
 	if (m_model)
 	{
@@ -187,6 +191,7 @@ void TerminalStripEditor::apply()
 		data.m_name         = ui->m_name_le->text();
 		data.m_comment      = ui->m_comment_le->text();
 		data.m_description  = ui->m_description_te->toPlainText();
+		data.m_warn_unordered = warnUnorderedCheckBox()->isChecked();
 
 		m_project->undoStack()->push(new ChangeTerminalStripData(m_current_strip, data, nullptr));
 
@@ -749,3 +754,22 @@ void TerminalStripEditor::on_m_move_to_pb_clicked()
 	}
 }
 
+
+/**
+ * @brief TerminalStripEditor::warnUnorderedCheckBox
+ * @return the check box "warn when the terminals are not in order", put
+ * under the description of the strip the first time.
+ */
+QCheckBox *TerminalStripEditor::warnUnorderedCheckBox()
+{
+	if (!m_warn_unordered_cb)
+	{
+		m_warn_unordered_cb = new QCheckBox(tr("Signaler sur le dessin si les bornes ne sont pas dans l'ordre"), this);
+		if (auto grid_ = qobject_cast<QGridLayout *>(ui->m_description_te->parentWidget()->layout())) {
+			grid_->addWidget(m_warn_unordered_cb, grid_->rowCount(), 0, 1, 2);
+		} else if (auto layout_ = ui->m_description_te->parentWidget()->layout()) {
+			layout_->addWidget(m_warn_unordered_cb);
+		}
+	}
+	return m_warn_unordered_cb;
+}

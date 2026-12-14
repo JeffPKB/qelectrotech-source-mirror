@@ -63,6 +63,11 @@ namespace TerminalStripDrawer
 		}
 	}
 
+	bool TrueTerminalStrip::warnUnordered() const
+	{
+		return m_strip ? m_strip->warnUnordered() : false;
+	}
+
 	QVector<QSharedPointer<AbstractPhysicalTerminalInterface>> TrueTerminalStrip::physicalTerminal() const
 	{
 		QVector<QSharedPointer<AbstractPhysicalTerminalInterface>> vector_;

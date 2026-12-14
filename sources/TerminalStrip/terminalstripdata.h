@@ -49,6 +49,8 @@ class TerminalStripData : public PropertiesInterface
 				m_name,
 				m_comment,
 				m_description;
+			/// Write a warning on the drawing when the terminals are not in order
+		bool m_warn_unordered{false};
 		QUuid m_uuid = QUuid::createUuid();
 
 };

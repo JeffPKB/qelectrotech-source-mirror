@@ -23,9 +23,10 @@
 #include "terminalstripmodel.h"
 
 namespace Ui {
-	class TerminalStripEditor;
+class TerminalStripEditor;
 }
 
+class QCheckBox;
 class QETProject;
 class TerminalStrip;
 
@@ -45,6 +46,10 @@ class TerminalStripEditor : public QWidget
 		void setCurrentStrip(TerminalStrip *strip_);
 		void reload();
 		void apply();
+
+	private:
+		QCheckBox *warnUnorderedCheckBox();
+		QCheckBox *m_warn_unordered_cb{nullptr};
 
 	private:
         void clear();

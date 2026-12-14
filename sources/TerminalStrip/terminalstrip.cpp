@@ -683,12 +683,9 @@ bool TerminalStrip::isBridgeable(const QVector<QSharedPointer<RealTerminal>> &re
 		pos_vector.append(m_physical_terminals.indexOf(physical_terminal));
 	}
 
-		// Check if concecutive
-	const auto count_ = pos_vector.size();
-	const auto min_max = std::minmax_element(pos_vector.constBegin(), pos_vector.constEnd());
-	if ((*min_max.second - *min_max.first) + 1 != count_) {
-		return false;
-	}
+		//The terminals don't need to be consecutive: a comb can jump
+		//over terminals (1-5-2-6... with the 5, 6... bridged)
+	Q_UNUSED(pos_vector)
 
 	return no_bridged;
 }
@@ -813,12 +810,7 @@ bool TerminalStrip::canUnBridge(const QVector<QSharedPointer<RealTerminal> > &re
 			}
 		}
 
-			//Check if consecutive
-		const auto count_ = sorted_terminal.size();
-		const auto min_max = std::minmax_element(sorted_terminal.keyBegin(), sorted_terminal.keyEnd());
-		if ((*min_max.second - *min_max.first) + 1 != count_) {
-			return false;
-		}
+			//No need to be consecutive: a comb jumps over terminals
 
 			//Check if first terminal is the begin of bridge
 		const auto previous_real_t = previousTerminalInLevel(sorted_terminal.first());

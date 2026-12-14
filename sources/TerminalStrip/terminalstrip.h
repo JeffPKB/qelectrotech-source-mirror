@@ -70,6 +70,7 @@ class TerminalStrip : public QObject
 		QString name() const {return m_data.m_name;}
 		void setComment(const QString &comment);
 		QString comment() const {return m_data.m_comment;}
+		bool warnUnordered() const {return m_data.m_warn_unordered;}
 		void setDescription(const QString &description);
 		QString description() const {return m_data.m_description;}
 		QUuid uuid() const {return m_data.m_uuid;}

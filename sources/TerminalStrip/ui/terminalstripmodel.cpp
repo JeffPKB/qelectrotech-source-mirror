@@ -712,119 +712,52 @@ QPixmap TerminalStripModel::bridgePixmapFor(const QModelIndex &index) const
 	}
 
 	auto mrtd = modelRealTerminalDataForIndex(index);
+	const auto current_rt{mrtd.real_terminal.toStrongRef()};
+	if (!current_rt) {
+		return QPixmap();
+	}
 
-		//Terminal level correspond to the column level of index
-	if (level_column == mrtd.level_)
-	{
-		if (mrtd.bridged_)
-		{
-			auto bridge_ = m_terminal_strip->isBridged(mrtd.real_terminal);
-			if (bridge_)
-			{
-				const auto previous_t = m_terminal_strip->previousTerminalInLevel(mrtd.real_terminal);
-				QSharedPointer<TerminalStripBridge> previous_bridge;
-				if (previous_t)
-					previous_bridge = previous_t->bridge();
-
-				const auto next_t = m_terminal_strip->nextTerminalInLevel(mrtd.real_terminal);
-				QSharedPointer<TerminalStripBridge> next_bridge;
-				if (next_t)
-					next_bridge = next_t->bridge();
-
-				auto color_ = bridge_->color();
-				auto pixmap_ = m_bridges_pixmaps.value(color_);
-
-				//Current real terminal between two bridged terminal
-				if ((bridge_ == previous_bridge) &&
-					(bridge_ == next_bridge)) {
-					return pixmap_.middle_;
-				} else if (bridge_ == previous_bridge) {
-					return pixmap_.bottom_;
-				} else if (bridge_ == next_bridge) {
-					return pixmap_.top_;
-				}
+		//The bridges of the terminals of this level, before and after the
+		//current one. A bridge can jump over terminals (comb), so all the
+		//terminals of the strip are looked at, not only the neighbours.
+	QVector<QSharedPointer<TerminalStripBridge>> bridges_before, bridges_after;
+	for (auto rt_ = m_terminal_strip->previousRealTerminal(current_rt) ; rt_ ; rt_ = m_terminal_strip->previousRealTerminal(rt_)) {
+		if (rt_->level() == level_column) {
+			if (const auto bridge_ = m_terminal_strip->isBridged(rt_)) {
+				bridges_before.append(bridge_);
 			}
 		}
 	}
-		//Terminal level ins't in the same column level of index
-		//Check if we need to draw a none bridge pixmap
-
-		//Check previous
-	auto phy_t = mrtd.real_terminal.toStrongRef()->physicalTerminal();
-	auto current_real_terminal = mrtd;
-	auto current_phy_uuid = phy_t->uuid();
-	bool already_jumped_to_previous = false;
-	modelRealTerminalData previous_data;
-
-	do {
-		current_real_terminal = modelRealTerminalData::data(m_terminal_strip->previousRealTerminal(current_real_terminal.real_terminal));
-
-		if (current_real_terminal.level_ == -1) {
-			break;
-		}
-
-			//We are in the same physical terminal as previous loop
-		if (current_phy_uuid == current_real_terminal.real_terminal.toStrongRef()->physicalTerminal()->uuid())
-		{
-			if (current_real_terminal.bridged_ &&
-				current_real_terminal.level_ == level_column) {
-				previous_data = current_real_terminal;
-				break;
+	for (auto rt_ = m_terminal_strip->nextRealTerminal(current_rt) ; rt_ ; rt_ = m_terminal_strip->nextRealTerminal(rt_)) {
+		if (rt_->level() == level_column) {
+			if (const auto bridge_ = m_terminal_strip->isBridged(rt_)) {
+				bridges_after.append(bridge_);
 			}
 		}
-		else if (already_jumped_to_previous) { //We are not in same physical terminal as previous loop
-			break;
-		} else {
-			already_jumped_to_previous = true;
-			current_phy_uuid = current_real_terminal.real_terminal.toStrongRef()->physicalTerminal()->uuid();
-			if (current_real_terminal.bridged_ &&
-				current_real_terminal.level_ == level_column) {
-				previous_data = current_real_terminal;
-				break;
-			}
-		}
-	} while(true);
+	}
 
-		//Check next
-	current_real_terminal = mrtd;
-	current_phy_uuid = phy_t->uuid();
-	bool already_jumped_to_next = false;
-	modelRealTerminalData next_data;
-
-	do {
-		current_real_terminal = modelRealTerminalData::data(m_terminal_strip->nextRealTerminal(current_real_terminal.real_terminal));
-
-		if (current_real_terminal.level_ == -1) {
-			break;
-		}
-
-			//We are in the same physical terminal as previous loop
-		if (current_phy_uuid == current_real_terminal.real_terminal.toStrongRef()->physicalTerminal()->uuid())
-		{
-			if (current_real_terminal.bridged_ &&
-				current_real_terminal.level_ == level_column) {
-				next_data = current_real_terminal;
-				break;
-			}
-		}
-		else if (already_jumped_to_next) { //We are not in same physical terminal as previous loop
-			break;
-		} else {
-			already_jumped_to_next = true;
-			current_phy_uuid = current_real_terminal.real_terminal.toStrongRef()->physicalTerminal()->uuid();
-			if (current_real_terminal.bridged_ &&
-				current_real_terminal.level_ == level_column) {
-				next_data = current_real_terminal;
-				break;
-			}
-		}
-	} while(true);
-
-	auto previous_bridge = m_terminal_strip->isBridged(previous_data.real_terminal);
-	if (previous_bridge == m_terminal_strip->isBridged(next_data.real_terminal))
+		//Terminal level correspond to the column level of index
+	if (level_column == mrtd.level_ && mrtd.bridged_)
 	{
-		if (previous_bridge) {
-			return m_bridges_pixmaps.value(previous_bridge->color()).none_;
+		if (const auto bridge_ = m_terminal_strip->isBridged(current_rt))
+		{
+			const auto pixmap_ = m_bridges_pixmaps.value(bridge_->color());
+			const bool before_{bridges_before.contains(bridge_)};
+			const bool after_{bridges_after.contains(bridge_)};
+			if (before_ && after_) {
+				return pixmap_.middle_;
+			} else if (before_) {
+				return pixmap_.bottom_;
+			} else if (after_) {
+				return pixmap_.top_;
+			}
+		}
+	}
+
+		//A bridge goes over this terminal
+	for (const auto &bridge_ : qAsConst(bridges_before)) {
+		if (bridges_after.contains(bridge_)) {
+			return m_bridges_pixmaps.value(bridge_->color()).none_;
 		}
 	}
 

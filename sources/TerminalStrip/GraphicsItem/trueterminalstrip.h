@@ -35,6 +35,7 @@ namespace TerminalStripDrawer
 			QString installation() const override;
 			QString location() const override;
 			QString name() const override;
+			bool warnUnordered() const override;
 			QVector<QSharedPointer<AbstractPhysicalTerminalInterface>> physicalTerminal() const override;
 
 		private:
